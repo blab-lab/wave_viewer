@@ -837,12 +837,16 @@ marker_captured = 0;
                     unheighten_ax(the_ax);
                 case 'c' % shortcut for "continue" button
                     contprogram([],[]);
-                case 't'
+                case 'r'
                     my_colormap('my_gray',1,p.plot_params.thresh_gray,p.plot_params.max_gray);
                 case 'z' % zoom into your cursor (in case you have a lot of events) 
                     expand_to_tmarkerspec(the_ax,tAx,fAx); 
-                case 'b'
+                case 't'
                     display_timeDiff(the_ax); 
+                case 'n' 
+                    zoom_to_uev(the_ax,tAx,fAx,'next')
+                case 'b'
+                    zoom_to_uev(the_ax,tAx,fAx,'previous')
                 otherwise
                     fprintf('len(%d)\n',length(event.Key));
                     fprintf('%d,',event.Key);
@@ -2284,6 +2288,84 @@ function expand_to_tmarkerspec(ax,tAx,fAx)
     %adjust the axes' boundaries
     expand_btw_ax_tmarkers(ax,tAx,fAx)
 
+end
+
+function zoom_to_uev(ax,tAx,fAx,direction) 
+    axinfo = get(ax,'UserData');
+    trialdur = axinfo.t_hlim;
+    [~,t_spec,~,t_user_events] = get_ax_tmarker_times(ax);
+    [sorted_t_user_events, sortedIx] = sort(t_user_events); 
+    num_user_events = length(t_user_events);
+
+    buffer= 0.35; 
+    tmarker_buffer = 0.05; 
+
+    % Get trial boundaries
+    tAx_latest_start_time = intmin;
+    tAx_earliest_end_time = intmax;
+    for i = 1:length(tAx) %find the axis with the most restrictive start and end times
+        if tAx(i).UserData.taxis(1) > tAx_latest_start_time
+            tAx_latest_start_time = tAx(i).UserData.taxis(1);
+        end
+        if tAx(i).UserData.taxis(end) < tAx_earliest_end_time
+            tAx_earliest_end_time = tAx(i).UserData.taxis(end);
+        end
+    end
+
+    if num_user_events
+        diff_user_events = abs(t_spec - sorted_t_user_events); 
+
+        % Find the uev that you are closest to 
+        whichUevClose = find(diff_user_events == min(diff_user_events), num_user_events); 
+        if length(whichUevClose) > 1
+            whichUevClose = whichUevClose(1); 
+        end
+
+        switch direction
+            case 'next'
+                futureUevLocation = whichUevClose + 1; 
+                if futureUevLocation > num_user_events, futureUevLocation = whichUevClose; end
+
+            case 'previous' 
+                futureUevLocation = whichUevClose - 1; 
+                if futureUevLocation < 1, futureUevLocation = 1; end
+
+        end
+
+        new_tspec = sorted_t_user_events(futureUevLocation); 
+    else
+        new_tspec = mean(tAx_earliest_end_time, tAx_latest_start_time); 
+    end
+
+    t_low = new_tspec - buffer; 
+    t_hi = new_tspec + buffer; 
+    
+    fig_params = get_fig_params;
+    
+    
+    t_low_ax_min = tAx_latest_start_time + fig_params.tmarker_init_border*tmarker_buffer*2; %set floor and ceiling so all axes are aligned
+    t_hi_ax_max = tAx_earliest_end_time - fig_params.tmarker_init_border*tmarker_buffer*2;
+    if t_low <= t_low_ax_min %conform to floor and ceiling if necessary
+        t_low = t_low_ax_min;
+    end
+    if t_hi >= t_hi_ax_max
+        t_hi = t_hi_ax_max;
+    end
+    
+    %update axes with new tmarker times
+    if any(ax == tAx)
+        for i = 1:length(tAx)
+            update_ax_tmarkers(tAx(i),t_low,t_spec,t_hi,t_user_events);
+        end
+    else
+        for i = 1:length(fAx)
+            update_ax_tmarkers(fAx(i),t_low,t_spec,t_hi,t_user_events);
+        end
+    end
+    
+    %adjust the axes' boundaries
+    expand_btw_ax_tmarkers(ax,tAx,fAx)
+   
 end
 
 function display_timeDiff(ax)
